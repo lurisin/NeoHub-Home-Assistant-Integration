@@ -518,3 +518,187 @@ Add an experimental neohub.activate_fap action (Fire / Auxiliary / Panic)
 
 - On a real panel. The panel's answer to the command is not documented; the dependency PR's draft says what is known.
 ```
+
+---
+
+## Addenda 5 and 6: PR H and PR I
+
+Two separate drafts, one per new NeoHub capability: PR H for addendum 5 (the
+exit and entry delay) and PR I for addendum 6 (who armed or disarmed). They
+apply in this order on top of PR G: PR H, then PR I. In a scratch clone the
+four code commits, cherry-picked in that order onto the fork's previous tip,
+gave the fork's current code tree exactly (apart from the version in
+`manifest.json`); PR I's first commit conflicts without PR H (both add
+constants to the same block of `pyneohub/client.py`).
+
+PR G is experimental and may never be submitted. Without it (tried with PR
+G's code commits reverted) the first commit of PR H and the first commit of
+PR I each conflict once, in the constants block of `pyneohub/client.py`,
+where the new constants sit next to `CAPABILITY_FAP` and `FAP_TYPES`: keep
+the new lines and leave the FAP ones out. The other commits apply cleanly,
+and that tree passed the test runner of these two PRs on both Home Assistant
+versions, apart from its check of the fork's version number. In that case PR
+H's body says `#<PR_F>` instead of `#<PR_G>`.
+
+The README changes of both are in one fork commit, `README: exit and entry
+delay, arm/disarm events, pending, protocol`. On the PR branches split it as
+listed under each PR. Leave out `Bump version to 1.5.0` (fork only) and the
+`UPSTREAM_PRS.md` commits. The README text names the fork's versions ("From
+version 1.5.0", "A version before 1.5.0", "NeoHub 0.5.0"): put upstream's
+version numbers there, or "a NeoHub that lists `partition_delay`".
+
+The NeoHub side is drafted in the NeoHub fork's `UPSTREAM_PRS.md`; its PR
+numbers go in place of the placeholders below (the same number twice if it
+goes in as one PR). The message shapes used here are the ones decided for
+NeoHub 0.5.0: `delay_type`, `delay_seconds`, `delay_urgent` and
+`delay_audible` per partition, always present, with `null` where a value does
+not apply; the status `pending` during the entry delay; `arm_disarm`
+messages, live only (not in `full_state`, not sent again after a reconnect);
+capabilities in the order `command_result`, `partition_ready`,
+`partition_troubles`, `trouble_types`, `keypad_alarms`,
+`partition_siren_memory`, `partition_delay`, `arm_disarm_events`, and `fap`
+last only while FAP commands are turned on in NeoHub.
+
+One test runner covers both PRs (95 checks on Home Assistant 2026.11.2, 94 on
+2026.2.3; the extra one uses the `event.received` trigger). Each body lists
+its part.
+
+### PR H: Exit and entry delay sensor
+
+Commits to cherry-pick, in this order:
+
+1. `Store the partition delay details from NeoHub`
+2. `Add a delay sensor per partition`
+3. From the README commit: the Features line for the exit and entry delay;
+   the "Exit and entry delay" section; the "Partition delay" Entity Model
+   row; the "Behaviour change" paragraph under "Alarm Panel States"; in the
+   WebSocket API the delay keys of the `full_state` example (and the status
+   `arming` of its first partition), `partition_delay` in the capabilities
+   example and its bullet, the part about the four delay keys and the delay
+   sensor in the paragraph after the capability bullets, the sentence about
+   `pending` after the `status` values, the `partition_update` text and its
+   entry delay example; the `state` line of `README_LIBRARY.md`.
+
+Depends on **the NeoHub PR "exit and entry delay"** (`partition_delay`, the
+status `pending` during the entry delay): `<NEOHUB_PR_DELAY>`.
+
+The entry delay that never showed as `pending` is upstream issue
+BrianHumlicek/NeoHub#50. The fix for it is on the NeoHub side; the
+integration has always mapped `pending`, so this PR only adds the sensor and
+the README note.
+
+#### Title
+
+```
+Add an exit / entry delay sensor per partition
+```
+
+#### Body
+
+```markdown
+Related to BrianHumlicek/NeoHub#50.
+
+**Depends on BrianHumlicek/NeoHub#<NEOHUB_PR_DELAY>** (the `partition_delay` capability: the exit or entry delay of each partition, and the status `pending` during the entry delay). Applies on top of #<PR_G>.
+
+## Summary
+
+With a NeoHub that lists `partition_delay`, each partition that has an alarm panel entity gets, on the panel device, a sensor "<partition> delay" (translation key `delay`, unique_id `<session_id>_partition_<n>_delay`, device class `enum` with the options `exit`, `entry` and `none`). It is meant for what the alarm panel state cannot tell, for example a wall panel that beeps like a keypad.
+
+- State: `exit` or `entry` while NeoHub reports that delay in `delay_type`, `none` otherwise.
+- Attributes: `seconds` (`delay_seconds`, the last duration the panel reported; not a countdown), `urgent` (`delay_urgent`, the last seconds of the delay) and `audible` (`delay_audible`; NeoHub sends `null` for an entry delay).
+- Values of another type do not raise: an unknown `delay_type` gives `none`, a `delay_seconds` that is not an integer and a `delay_audible` that is not a bool give no value, and `urgent` is `true` only for `true`.
+- pyneohub keeps the four keys per partition: `full_state` stores them, a `partition_update` overwrites only the keys it carries (a `null` is stored as no value), and nothing is invented for a NeoHub that does not send them (`PARTITION_DELAY_KEYS`, `CAPABILITY_PARTITION_DELAY`).
+- This adds the `sensor` platform (`sensor.py`).
+
+The sensor follows the trouble sensor's rules: created at setup or with the first `full_state` that lists the capability, named after the setup-time partition names, added disabled when the partition's alarm panel entity is disabled, unavailable while NeoHub is disconnected and after a reload against an older NeoHub. If NeoHub stops sending the keys while Home Assistant runs it shows `none` (an enum sensor's state is always one of its options).
+
+The alarm panel entity does not change: no new attribute, and a `partition_update` that changes only the delay keys gives no state change on it. What does change comes from the NeoHub PR: it reports `pending` during the entry delay, which the integration has always mapped, so the alarm panel entity now shows Pending there instead of staying Armed Away / Armed Home until the disarm. The README says so under "Alarm Panel States", because automations that read the alarm panel state then see `armed_away` -> `pending` -> `disarmed`.
+
+## Testing
+
+- compileall, imports and hassfest on Home Assistant 2026.11.2 and 2026.2.3: 0 invalid integrations; `strings.json` and `translations/en.json` are identical.
+- Real `hass` with the real client and a fake NeoHub in five protocol generations (no capabilities, the previous capability set, the new one, and each new capability on its own), on both versions: the registry entry (unique_id, translation key, device class, device, name) and the translated name, states and attribute names; `pending` in `full_state` and in a `partition_update` -> the alarm panel entity shows `pending`; the sequence exit 45 -> exit 10 urgent -> armed -> entry 45 -> entry 10 urgent -> disarmed, with state, `seconds`, `urgent` and `audible` checked at each step and the README's three triggers (started, urgent, ended) running once each per delay; 8 updates that change only the delay keys, with and without `status`: the sensor follows each one, 0 `state_changed` events on the alarm panel entity and 0 runs of a state trigger on it without `to:`/`from:` and with `to: null`; an update without the keys keeps the last values; values of another type (`delay_type` `"foo"` and 1, `delay_seconds` `"45"` and `true`, `delay_urgent` `"yes"` and `null`, `delay_audible` `"yes"` and 1) without an exception; unavailable while disconnected, and the running delay shown from `full_state` after a reconnect; the capability first listed in a later `full_state` (setup-time names, disabled for a disabled alarm entity); `partition_delay` without `arm_disarm_events`; downgrade while Home Assistant runs (`none`), reload against an older NeoHub (unavailable, registry entry kept), upgrade again.
+- The same frames sent to the previous version and to this one, each against a NeoHub without capabilities, one with the previous capability set and the new one, on both versions (22 checks): against the two older servers the registry entries, final states and `state_changed` sequences of every entity are identical and there is no warning; against the new one the existing entities are identical and the only new ones are the delay sensors and the arm/disarm event entities.
+- Upgrade tests (stop, swap the code, start) from the previous version and from two older ones, customized as in the earlier PRs (renamed entity IDs and names, labels, areas, aliases, the default code option, hidden and disabled zones, device name and area, entry title), with one partition and with four partitions whose alarm panel entities 2-4 were disabled, against the new, the previous and an old NeoHub (8 scenarios per version): every existing entity, device and config entry identical in the registries and on disk; the only new entities are the expected ones, on the alarm's device, enabled for partition 1 and disabled by the integration for 2-4; unchanged code adds none.
+- The functional tests of the earlier PRs give the same results as before, except one count that expected three `full_state` callbacks (the sensor platform registers a fourth).
+- Previous versions against the new NeoHub protocol: they show `pending` during the entry delay and ignore the new keys, without a warning or an error.
+- Frames recorded from the WebSocket handler of a NeoHub build with the dependency PR (a simulated panel sends the panel messages), replayed one by one into this version and the previous one on both Home Assistant versions. 8 sequences: arming with a function key and with a code that the panel turns into Stay, the exit delay with its last seconds, the entry delay with its last seconds and its expiry into an alarm, a disarm during each delay, an arming without exit delay, a reconnect while armed and one during an entry delay. In both versions the alarm panel entity goes `arming` -> armed -> `pending` -> `disarmed` (or back to armed with the siren on when the entry delay expires). In this version the delay sensor shows `exit` 45 audible, `exit` 10 urgent, `entry` 45, `entry` 10 urgent and `none` at the frames that carry them. No warning from the partition updates and no exception in either version.
+
+## Not tested
+
+- On a real panel. The NeoHub side of the tests is a fake NeoHub with the decided message shapes, or frames recorded from the real WebSocket handler with a simulated panel.
+```
+
+### PR I: Arm/disarm events
+
+Commits to cherry-pick, in this order:
+
+1. `Handle arm_disarm messages from NeoHub`
+2. `Add an arm/disarm event entity per partition`
+3. From the README commit: the Features line for arm/disarm events; the
+   "Arm/disarm events" section; the "Partition arm/disarm" Entity Model row;
+   in the WebSocket API `arm_disarm_events` in the capabilities example and
+   its bullet, "and the arm/disarm event entity" in the paragraph after the
+   capability bullets, and the `arm_disarm` message; the
+   `register_arm_disarm_callback` line of `README_LIBRARY.md`.
+
+Depends on **the NeoHub PR "arm/disarm events"** (`arm_disarm` messages, the
+`arm_disarm_events` capability): `<NEOHUB_PR_ARM_DISARM>`.
+
+Commit 2 changes PR F's `_new_entities()` in `event.py` from one capability
+to a list of (capability, entity class), still with one `full_state`
+callback. The events kept until the entity exists have their own buffer in
+the coordinator, with PR F's limits; PR F's keypad alarm code is not touched.
+
+Before submitting:
+
+- The README's table of `method` and `user` per source ("as observed on a
+  PowerSeries Neo panel") comes from the NeoHub side's captures, not from
+  these tests. Check it against the NeoHub PR's text.
+- The README examples use made-up users (7, "Test User"). Keep it that way:
+  no real user number or name in the PR, its tests or its discussion.
+
+#### Title
+
+```
+Add an arm/disarm event entity per partition (who armed or disarmed)
+```
+
+#### Body
+
+```markdown
+**Depends on BrianHumlicek/NeoHub#<NEOHUB_PR_ARM_DISARM>** (`arm_disarm` messages and the `arm_disarm_events` capability). Applies on top of #<PR_H>.
+
+## Summary
+
+With a NeoHub that lists `arm_disarm_events`, each partition that has an alarm panel entity gets, on the panel device, an event entity "<partition> arm/disarm" (translation key `arm_disarm`, unique_id `<session_id>_partition_<n>_arm_disarm`). NeoHub's `arm_disarm` message fires it.
+
+- Event types: `disarm`, `arm_away`, `arm_home`, `arm_night`, `arm` (armed, mode not known yet) and `other`, from the message's `action`. An action this version does not know gives `other`.
+- Event attributes: `user` (the panel user's number, or no value), `user_label` (NeoHub's name for that user), `method` (`access_code`, `function_key` or no value) and `mode` (the panel's mode name as NeoHub sends it; always a text, so the modes behind `other` can be told apart). A `user_label` or `method` that is not a string gives no value; a `mode` that is not a string gives the action's text.
+- The messages are live only (not in `full_state`, not sent again after a reconnect), so there is no replay rule: nothing fires on a reconnect, a reload or a restart, and the entity keeps its last event.
+- A message with no or an unknown `session_id`, with a `partition` that is missing, not an integer or not known, or with a `user` that is neither an integer nor `null`, is logged as one warning and dropped. The warning names the session, the partition and the type of a wrong `user`, never a user's number or name. Valid messages are not logged with their content at any level. The access code is not part of the message.
+- An event for a partition whose entity is not added yet (during the setup's stable-state wait, or before the entities of a newly listed capability are added) is kept, at most 10 per partition for 5 minutes, and fired when the entity is added, after its first state write: the keypad alarm rule, with a buffer of its own.
+- pyneohub: `register_arm_disarm_callback()` passes the message on unchecked; nothing of it is kept in `state`.
+- The alarm panel entity does not change: no `changed_by`, no new attribute, no state change for these messages.
+
+The README describes what `method` and `user` are for each source (keypad with a code, one-touch key, Home Assistant) and gives a state trigger for "disarmed by user N" that skips the entity's state changes on reconnects, reloads and creation (`not_from: unavailable`, `not_to: [unavailable, unknown]`, a `trigger.from_state is not none` condition), or `event.received` where Home Assistant has it.
+
+## Testing
+
+- compileall, imports and hassfest on Home Assistant 2026.11.2 and 2026.2.3: 0 invalid integrations; `strings.json` and `translations/en.json` are identical.
+- Real `hass` with the real client and a fake NeoHub in five protocol generations, on both versions: the registry entry and the translated name, event types and attribute names; each of the six actions with its attributes; a `null` user, missing `user` / `user_label` keys, the attributes of the event before not kept; an unknown action -> `other` with its `mode` kept; non-string `user_label`, `method`, `mode` and `action`; an event for partition 2 fires partition 2's entity only; 18 messages -> 0 `state_changed` events on the alarm panel entity, 0 runs of a state trigger on it without `to:`/`from:` and with `to: null`, `changed_by` empty; the README's state trigger ran once per event and its "disarm by one user" form once; `event.received` (2026.11.2) once; no event on a reconnect or a reload (the entity keeps its last event); 14 malformed messages (no, null, string, bool, 0 and unknown partition; two strings, a bool, a float and a list as `user`; no, unknown and non-string `session_id`) -> each dropped with exactly one warning, no exception, and a valid message right after still fires; the capability first listed in a later `full_state` (setup-time names, disabled for a disabled alarm entity, whose events are kept and not fired); at most 10 kept events per partition, none older than 5 minutes; two messages during setup fired in order after the entity's first state; `arm_disarm_events` without `partition_delay`; downgrade, reload against an older NeoHub, upgrade again; the callbacks are unregistered on unload.
+- Logging, on both versions with the integration at DEBUG: none of the user names the fake NeoHub sent is in any log record of the whole run, and disarming with a code leaves the code in no log record.
+- The comparison with the previous version and the upgrade tests are those of #<PR_H> (they ran with both PRs applied).
+- The recorded NeoHub frames of #<PR_H>, on both versions: each `arm_disarm` frame fires its partition's event once, with the recorded `action`, `user`, `user_label`, `method` and `mode` (among them `arm` followed by `arm_home`, `other` with the mode `10`, a user without a name, and no user); the partition updates around it change the alarm panel entity as before. A recorded frame for a partition Home Assistant does not know, and a recorded frame whose `user` was changed to `true` or `false`, give the one warning and no event.
+
+## Notes
+
+- Integration versions without this PR do not know the message: they log one warning per message, "Unknown message type 'arm_disarm'", with the whole message, so the user's number and name are written to the Home Assistant log. Nothing else happens (no exception; the state keeps updating). The README asks to update the integration before NeoHub, or together with it.
+- Home Assistant 2026.11 keeps the times of two events of one entity apart. 2026.2 does not: two events of one partition in the same millisecond give one state change and an attribute change, and a state trigger runs once. The README says so.
+- `time` in the message is not used or shown: the entity's state is the time Home Assistant received the event.
+
+## Not tested
+
+- On a real panel. The NeoHub side of the tests is a fake NeoHub with the decided message shapes, or frames recorded from the real WebSocket handler with a simulated panel.
+- A Home Assistant restart after an event has fired (the reload test covers the restored state).
+```
