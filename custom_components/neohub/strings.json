@@ -61,6 +61,33 @@
             "name": "Code"
           }
         }
+      },
+      "arm_disarm": {
+        "name": "{partition} arm/disarm",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "disarm": "Disarm",
+              "arm_away": "Arm away",
+              "arm_home": "Arm home",
+              "arm_night": "Arm night",
+              "arm": "Arm",
+              "other": "Other"
+            }
+          },
+          "user": {
+            "name": "User"
+          },
+          "user_label": {
+            "name": "User name"
+          },
+          "method": {
+            "name": "Method"
+          },
+          "mode": {
+            "name": "Mode"
+          }
+        }
       }
     },
     "sensor": {

@@ -12,7 +12,12 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import SIGNAL_CONNECTION_STATE, SIGNAL_KEYPAD_ALARM, SIGNAL_STATE_UPDATED
+from .const import (
+    SIGNAL_ARM_DISARM,
+    SIGNAL_CONNECTION_STATE,
+    SIGNAL_KEYPAD_ALARM,
+    SIGNAL_STATE_UPDATED,
+)
 from .pyneohub import NeoHubClient, NeoHubConnectionError
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,6 +27,11 @@ _LOGGER = logging.getLogger(__name__)
 # per partition, and fired when the entity is added.
 KEYPAD_ALARM_UNDELIVERED_MAX_AGE = 300.0
 KEYPAD_ALARM_UNDELIVERED_MAX = 10
+
+# The same limits for an arm/disarm event whose event entity does not exist
+# yet.
+ARM_DISARM_UNDELIVERED_MAX_AGE = KEYPAD_ALARM_UNDELIVERED_MAX_AGE
+ARM_DISARM_UNDELIVERED_MAX = KEYPAD_ALARM_UNDELIVERED_MAX
 
 # The values of a partition's "delay_type" while a delay runs.
 DELAY_TYPES = ("exit", "entry")
@@ -72,6 +82,11 @@ class NeoHubCoordinator:
         # partition before its entity was (monotonic time, alarm).
         self._keypad_alarm_entities: set[tuple[str, int]] = set()
         self._keypad_alarm_undelivered: dict[
+            tuple[str, int], list[tuple[float, dict[str, Any]]]
+        ] = {}
+        # The same for the arm/disarm event entities and their events.
+        self._arm_disarm_entities: set[tuple[str, int]] = set()
+        self._arm_disarm_undelivered: dict[
             tuple[str, int], list[tuple[float, dict[str, Any]]]
         ] = {}
 
@@ -234,6 +249,9 @@ class NeoHubCoordinator:
         )
         self._unregister_callbacks.append(
             self._client.register_keypad_alarm_callback(self._handle_keypad_alarm)
+        )
+        self._unregister_callbacks.append(
+            self._client.register_arm_disarm_callback(self._handle_arm_disarm)
         )
 
     def _handle_connection(self) -> None:
@@ -423,6 +441,93 @@ class NeoHubCoordinator:
             alarm
             for received, alarm in undelivered
             if now - received <= KEYPAD_ALARM_UNDELIVERED_MAX_AGE
+        ]
+
+    def _handle_arm_disarm(self, data: dict[str, Any]) -> None:
+        """Handle arm_disarm message from client.
+
+        A message without a session and partition that Home Assistant knows,
+        or with a user that is not a number, is logged once at WARNING and
+        dropped. The user's number and name are never logged.
+        """
+        session_id = data.get("session_id")
+        partition_number = data.get("partition")
+        user = data.get("user")
+        if not isinstance(session_id, str) or session_id not in self.state:
+            problem = "unknown session"
+        elif (
+            not isinstance(partition_number, int)
+            or isinstance(partition_number, bool)
+            or self._partition(session_id, partition_number) is None
+        ):
+            problem = "unknown partition"
+        elif user is not None and (not isinstance(user, int) or isinstance(user, bool)):
+            problem = f"user is not a number ({type(user).__name__})"
+        else:
+            problem = None
+        if problem is not None:
+            _LOGGER.warning(
+                "Arm/disarm message ignored, %s (session %r, partition %r)",
+                problem,
+                session_id,
+                partition_number,
+            )
+            return
+        key = (session_id, partition_number)
+        if key not in self._arm_disarm_entities:
+            # No event entity yet (the integration is still setting up, or
+            # NeoHub has just started to report arm/disarm events): keep it
+            # for the entity, which fires it when it is added.
+            undelivered = self._arm_disarm_undelivered.setdefault(key, [])
+            undelivered.append((time.monotonic(), data))
+            del undelivered[:-ARM_DISARM_UNDELIVERED_MAX]
+            _LOGGER.debug(
+                "No arm/disarm entity for partition %s of session %s yet; "
+                "the event is fired when it is added",
+                partition_number,
+                session_id,
+            )
+            return
+        async_dispatcher_send(
+            self.hass,
+            f"{SIGNAL_ARM_DISARM}_{session_id}_{partition_number}",
+            data,
+        )
+
+    @callback
+    def async_register_arm_disarm_entity(
+        self, session_id: str, partition_number: int
+    ) -> Callable[[], None]:
+        """Note that a partition's arm/disarm event entity is added.
+
+        From now on its arm/disarm events are dispatched to it. Returns the
+        function that undoes this when the entity is removed.
+        """
+        key = (session_id, partition_number)
+        self._arm_disarm_entities.add(key)
+
+        @callback
+        def _unregister() -> None:
+            self._arm_disarm_entities.discard(key)
+
+        return _unregister
+
+    @callback
+    def async_take_undelivered_arm_disarm_events(
+        self, session_id: str, partition_number: int
+    ) -> list[dict[str, Any]]:
+        """Return (and forget) a partition's arm/disarm events that had no entity.
+
+        Only those of the last ARM_DISARM_UNDELIVERED_MAX_AGE seconds.
+        """
+        undelivered = self._arm_disarm_undelivered.pop(
+            (session_id, partition_number), []
+        )
+        now = time.monotonic()
+        return [
+            event
+            for received, event in undelivered
+            if now - received <= ARM_DISARM_UNDELIVERED_MAX_AGE
         ]
 
     def _handle_partition_update(self, data: dict[str, Any]) -> None:
