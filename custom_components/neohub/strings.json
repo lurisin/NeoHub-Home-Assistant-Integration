@@ -62,6 +62,27 @@
           }
         }
       }
+    },
+    "sensor": {
+      "delay": {
+        "name": "{partition} delay",
+        "state": {
+          "exit": "Exit delay",
+          "entry": "Entry delay",
+          "none": "None"
+        },
+        "state_attributes": {
+          "seconds": {
+            "name": "Seconds"
+          },
+          "urgent": {
+            "name": "Urgent"
+          },
+          "audible": {
+            "name": "Audible"
+          }
+        }
+      }
     }
   },
   "exceptions": {

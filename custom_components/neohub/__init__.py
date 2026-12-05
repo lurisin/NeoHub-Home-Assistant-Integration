@@ -23,6 +23,7 @@ PLATFORMS: list[Platform] = [
     Platform.ALARM_CONTROL_PANEL,
     Platform.BINARY_SENSOR,
     Platform.EVENT,
+    Platform.SENSOR,
 ]
 
 CONNECT_RETRY_ATTEMPTS = 3

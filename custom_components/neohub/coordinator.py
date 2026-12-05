@@ -23,6 +23,9 @@ _LOGGER = logging.getLogger(__name__)
 KEYPAD_ALARM_UNDELIVERED_MAX_AGE = 300.0
 KEYPAD_ALARM_UNDELIVERED_MAX = 10
 
+# The values of a partition's "delay_type" while a delay runs.
+DELAY_TYPES = ("exit", "entry")
+
 
 def _neohub_time(value: Any) -> datetime | None:
     """Parse a time NeoHub sends (ISO 8601, UTC), or None if it is not one."""
@@ -146,6 +149,33 @@ class NeoHubCoordinator:
         if not isinstance(types, list):
             return None
         return [t for t in types if isinstance(t, str)]
+
+    def partition_delay(
+        self, session_id: str, partition_number: int
+    ) -> dict[str, Any]:
+        """Return a partition's exit or entry delay as NeoHub reports it.
+
+        "type" is "exit", "entry" or None (no delay runs), "seconds" the
+        last duration the panel reported or None, "urgent" whether the delay
+        is in its last seconds, and "audible" whether the panel sounds the
+        delay, or None when the panel does not tell it (an entry delay) or
+        no delay runs. A value NeoHub does not report (older NeoHub, unknown
+        partition) or of another type gives None, for "urgent" False.
+        """
+        partition = self._partition(session_id, partition_number) or {}
+        delay_type = partition.get("delay_type")
+        seconds = partition.get("delay_seconds")
+        audible = partition.get("delay_audible")
+        return {
+            "type": delay_type if delay_type in DELAY_TYPES else None,
+            "seconds": (
+                seconds
+                if isinstance(seconds, int) and not isinstance(seconds, bool)
+                else None
+            ),
+            "urgent": partition.get("delay_urgent") is True,
+            "audible": audible if isinstance(audible, bool) else None,
+        }
 
     def async_setup(self) -> None:
         """Register callbacks with the client (idempotent)."""
