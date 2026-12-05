@@ -21,6 +21,8 @@ This integration uses the [`pyneohub`](https://github.com/BrianHumlicek/NeoHub-H
 - **Trouble types**: with a NeoHub that reports them, the trouble sensor shows which troubles are active in its attribute `trouble_types` (see [Panel trouble](#panel-trouble))
 - **Keypad alarms**: an event entity per partition that fires when the panel reports a keypad Fire, Auxiliary or Panic alarm (needs a NeoHub that reports them, see [Keypad alarms](#keypad-alarms))
 - **Siren and alarm memory**: two binary sensors per partition, on while the siren sounds and while the panel holds an alarm in memory (needs a NeoHub that reports them, see [Siren and alarm memory](#siren-and-alarm-memory))
+- **Exit and entry delay**: a sensor per partition that shows whether an exit or entry delay is running, with its duration and its urgent and audible flags, for example for a wall panel that beeps like a keypad (needs a NeoHub that reports them, see [Exit and entry delay](#exit-and-entry-delay))
+- **Arm/disarm events**: an event entity per partition that fires each time the partition is armed or disarmed, with the number and name of the user (needs a NeoHub that reports them, see [Arm/disarm events](#armdisarm-events))
 - **Command results**: with a NeoHub that reports them, an arm or disarm action that the panel rejects (for example because a zone is open) or that NeoHub does not confirm fails with an error instead of passing silently (see [Errors](#errors))
 - **FAP alarms (experimental, sends a real alarm)**: the action `neohub.activate_fap` sends a Fire, Auxiliary or Panic alarm like the keypad keys; it only works when FAP commands are turned on in NeoHub (see [FAP alarms](#fap-alarms-experimental))
 - Real-time push updates via WebSocket — no polling
@@ -195,6 +197,93 @@ A NeoHub that lists `partition_siren_memory` in its `capabilities` sends `siren`
 
 A `partition_update` without these keys keeps the last value; if NeoHub stops sending them, the sensors show Unknown. The alarm panel entity does not change: no new attribute, no state change and no state trigger for these flags.
 
+## Exit and entry delay
+
+A NeoHub that lists `partition_delay` in its `capabilities` sends the exit or entry delay that is running on each partition. From version 1.5.0 the integration then adds a sensor per partition that has an alarm panel entity, named "*partition* delay", on the same device as the alarm panel entity. It is meant for things the alarm panel state alone cannot do, such as a wall panel that beeps like a keypad during the delays and faster in their last seconds.
+
+- State: `exit` (Exit delay) while the exit delay is running, `entry` (Entry delay) while the entry delay is running, `none` (None) otherwise.
+- Attribute `seconds`: the last duration the panel reported, for example 45 when the delay starts and 10 when its last seconds start. It is not a countdown: it changes only when the panel reports the delay again. No value while no delay is running, or when NeoHub does not know it.
+- Attribute `urgent`: `true` in the last seconds of the delay (when a keypad beeps faster), otherwise `false`.
+- Attribute `audible`: `true` or `false` as the panel reports it for an exit delay. No value for an entry delay, where the panel does not report it, and while no delay is running.
+
+The sensor follows the trouble sensor's rules: added disabled when that partition's alarm panel entity is disabled, none with an older NeoHub, added when NeoHub is updated while Home Assistant runs, unavailable after a restart or reload with an older NeoHub. A `partition_update` without the delay keys keeps the last values. If NeoHub stops sending them while Home Assistant runs, the sensor shows None. The alarm panel entity does not change: no new attribute, and an update that changes only the delay details does not change its state or fire state triggers on it.
+
+Triggers for the start of a delay, its last seconds and its end (the state `none` is a text, so write it in quotes):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.example_delay
+    to:
+      - exit
+      - entry
+    id: started
+  - trigger: state
+    entity_id: sensor.example_delay
+    attribute: urgent
+    to: true
+    id: urgent
+  - trigger: state
+    entity_id: sensor.example_delay
+    from:
+      - exit
+      - entry
+    to: "none"
+    id: ended
+```
+
+With such a NeoHub the alarm panel entity also shows Pending during the entry delay, which an older NeoHub never reported; see [Alarm Panel States](#alarm-panel-states).
+
+## Arm/disarm events
+
+A NeoHub that lists `arm_disarm_events` in its `capabilities` reports each arming and disarming of a partition as the panel reports it, with the user. From version 1.5.0 the integration then adds an event entity per partition that has an alarm panel entity, named "*partition* arm/disarm", on the same device as the alarm panel entity. It follows the keypad alarm entity's rules: added disabled when that partition's alarm panel entity is disabled, none with an older NeoHub, added when NeoHub is updated while Home Assistant runs, unavailable after a restart or reload with an older NeoHub.
+
+- Event types: `disarm`, `arm_away`, `arm_home`, `arm_night`, `arm` and `other`. `arm` is an arming whose mode is not known yet: the panel reports it at the start of the exit delay, and the event with the mode (`arm_away`, `arm_home`, ...) follows when the exit delay ends. `other` is any other arming mode, and any action of a newer NeoHub that this version does not know.
+- Event attribute `user`: the number of the panel user, or no value when the panel reports none.
+- Event attribute `user_label`: the name NeoHub has for that user, or no value.
+- Event attribute `method`: `access_code`, `function_key` or no value.
+- Event attribute `mode`: the panel's mode name as NeoHub sends it, for example `Disarm`, `AwayArm`, `StayArm` or `UserArm`. It is always a text, so a mode that gives `other` can still be told apart.
+- The access code itself is never part of an event, only the user's number and name. The integration does not write them to the Home Assistant log.
+
+What `method` and `user` are, as observed on a PowerSeries Neo panel:
+
+| Action | `method` | `user` |
+|---|---|---|
+| Armed or disarmed at the keypad with an access code | `access_code` | The user of that code |
+| Disarmed from Home Assistant | `function_key` | The user of the access code that was sent with the command |
+| Armed from Home Assistant, with or without a code | `function_key` | No value |
+| Armed with a one-touch arming key of the keypad | `function_key` | No value |
+
+So a disarm names its user from every source, while an arm does so only when it was done at the keypad with a code. `method` and `user` cannot tell an arm from Home Assistant from a one-touch key of the keypad.
+
+- The events are live only. NeoHub does not repeat them, so nothing fires when the integration reconnects or is reloaded or when Home Assistant restarts, and an arming or disarming while the connection was down is not reported later. The entity keeps showing its last event.
+- An event that arrives while the integration is still setting up (about 10 seconds after Home Assistant starts or the integration is reloaded), or before the event entity is added, fires when the entity is added.
+- A message for a partition that Home Assistant does not know, or whose `user` is not a number, is logged as a warning and dropped.
+- Update the integration before NeoHub, or together with it. A version before 1.5.0 does not know the message and writes each one whole, with the user's number and name, to the Home Assistant log as a warning ("Unknown message type 'arm_disarm'").
+- The alarm panel entity does not change: it gets no `changed_by` and no new attribute, so an arming or disarming changes only its state, as before.
+
+The entity's state is the time of its last event, and it also changes when NeoHub disconnects and reconnects, when the integration is reloaded and when the entity is created, like the [keypad alarm](#keypad-alarms) entity. A trigger for a disarm by one user that skips those changes, with any version of Home Assistant:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.example_arm_disarm
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none
+         and trigger.to_state.attributes.event_type == 'disarm'
+         and trigger.to_state.attributes.user == 7 }}
+```
+
+Where Home Assistant has the `event.received` trigger (2026.11 does), it can be used as for keypad alarms, with `event_type: [disarm]` and a condition such as `{{ state_attr('event.example_arm_disarm', 'user') == 7 }}`.
+
+The state is a time in milliseconds. Home Assistant 2026.11 keeps the times of two events of one entity apart. Home Assistant 2026.2 does not: if two events of one partition arrive within the same millisecond, the second changes only the attributes, and the state trigger above does not run for it.
+
 ## FAP alarms (experimental)
 
 > **WARNING: `neohub.activate_fap` triggers a REAL alarm.** It makes the panel raise a Fire, Auxiliary or Panic alarm as if the F, A or P keys on the keypad had been pressed. On a monitored panel the alarm is reported to the central station, which may send the fire brigade, an ambulance or the police. Test it only with the monitoring station informed and the account on test.
@@ -227,6 +316,8 @@ data:
 | Partition siren | Binary Sensor (device class `sound`) | `{session_id}_partition_{partition_number}_siren` (only with a NeoHub that lists `partition_siren_memory`) |
 | Partition alarm in memory | Binary Sensor (device class `problem`) | `{session_id}_partition_{partition_number}_alarm_memory` (only with a NeoHub that lists `partition_siren_memory`) |
 | Partition keypad alarm | Event (event types `fire`, `unknown`) | `{session_id}_partition_{partition_number}_keypad_alarm` (only with a NeoHub that lists `keypad_alarms`) |
+| Partition delay | Sensor (device class `enum`: `exit`, `entry`, `none`) | `{session_id}_partition_{partition_number}_delay` (only with a NeoHub that lists `partition_delay`) |
+| Partition arm/disarm | Event (event types `disarm`, `arm_away`, `arm_home`, `arm_night`, `arm`, `other`) | `{session_id}_partition_{partition_number}_arm_disarm` (only with a NeoHub that lists `arm_disarm_events`) |
 
 Zones are session-level entities that can be associated with one or more partitions. Each zone appears as a single binary sensor with its partition associations listed in the entity attributes.
 
@@ -243,6 +334,8 @@ Zones are session-level entities that can be associated with one or more partiti
 | `triggered`    | Triggered       |
 
 `arming` means the exit delay is running and `pending` means the entry delay is running. Before NeoHub has read a partition's status it reports `unknown`, which shows as Unknown in Home Assistant. NeoHub does not report `triggered` while an alarm is going on, only when it connects to a panel that is in alarm (see [Keypad alarms](#keypad-alarms)).
+
+**Behaviour change with NeoHub 0.5.0:** an older NeoHub does not report the entry delay, so the partition stays Armed Away or Armed Home from the moment a delay door is opened until it is disarmed. NeoHub 0.5.0 (the one that lists `partition_delay`) reports `pending` while the entry delay is running, and the alarm panel entity then shows Pending. This comes from NeoHub and needs no new version of the integration: it has always mapped `pending`. Check the automations that read the alarm panel state. A disarm during the entry delay is now a change from `pending` to `disarmed`, not from `armed_away` or `armed_home`, and a condition that counts only `armed_home`, `armed_away` and `arming` as armed is false during the entry delay. The details of the delay are on the [delay sensor](#exit-and-entry-delay), not on the alarm panel entity.
 
 ---
 
@@ -387,12 +480,16 @@ Sent in response to `get_full_state`. Contains the complete hierarchy.
         {
           "partition_number": 1,
           "name": "Main",
-          "status": "armed_away",
+          "status": "arming",
           "ready": false,
           "troubles": false,
           "trouble_types": [],
           "siren": false,
-          "alarm_memory": false
+          "alarm_memory": false,
+          "delay_type": "exit",
+          "delay_seconds": 45,
+          "delay_urgent": false,
+          "delay_audible": true
         },
         {
           "partition_number": 2,
@@ -402,7 +499,11 @@ Sent in response to `get_full_state`. Contains the complete hierarchy.
           "troubles": true,
           "trouble_types": ["ac_failure"],
           "siren": false,
-          "alarm_memory": true
+          "alarm_memory": true,
+          "delay_type": null,
+          "delay_seconds": null,
+          "delay_urgent": false,
+          "delay_audible": null
         }
       ],
       "zones": [
@@ -429,7 +530,7 @@ Sent in response to `get_full_state`. Contains the complete hierarchy.
       }
     }
   ],
-  "capabilities": ["command_result", "partition_ready", "partition_troubles", "trouble_types", "keypad_alarms", "partition_siren_memory"]
+  "capabilities": ["command_result", "partition_ready", "partition_troubles", "trouble_types", "keypad_alarms", "partition_siren_memory", "partition_delay", "arm_disarm_events"]
 }
 ```
 
@@ -441,17 +542,19 @@ Sent in response to `get_full_state`. Contains the complete hierarchy.
 - `trouble_types`: each partition has **`trouble_types`** next to `troubles`: the list of active troubles (see [Panel trouble](#panel-trouble) for the names), the same panel-wide list on every partition, `[]` whenever that partition's `troubles` is `false`.
 - `keypad_alarms`: NeoHub sends a [`keypad_alarm`](#keypad_alarm) message for each keypad alarm, and each session has **`last_keypad_alarm`**: the last keypad alarm of that session as `{"partition", "alarm_type", "code", "time"}` (the fields of `keypad_alarm`), or `null`. NeoHub keeps it in memory only (not across a NeoHub restart).
 - `partition_siren_memory`: each partition has **`siren`** (`true` while the partition's siren sounds) and **`alarm_memory`** (`true` while the panel holds an alarm in memory for the partition).
+- `partition_delay`: each partition has **`delay_type`** (`"exit"`, `"entry"`, or `null` when no delay is running), **`delay_seconds`** (the last duration the panel reported, or `null` when no delay is running or it is not known), **`delay_urgent`** (`true` in the last seconds of the delay, `false` otherwise) and **`delay_audible`** (`true` or `false` for an exit delay; `null` for an entry delay, where the panel does not report it, and when no delay is running). The four keys are always sent, with an explicit `null`. Such a NeoHub also reports the entry delay as `status` `pending`.
+- `arm_disarm_events`: NeoHub sends an [`arm_disarm`](#arm_disarm) message for each arming and disarming the panel reports. The messages are live only: they are not in `full_state` and are not sent again after a reconnect.
 - `fap` (last, only while FAP commands are turned on in NeoHub's settings): NeoHub accepts [`activate_fap`](#activate_fap-experimental-sends-a-real-alarm). When the setting changes, NeoHub sends a new `full_state` to every client.
 
-An older NeoHub sends neither `capabilities` nor these keys, and a NeoHub that lists only some of these capabilities sends only the matching keys. The integration reads `capabilities` again from every `full_state` and forgets them when the connection drops. It reads `trouble_types`, `siren` and `alarm_memory` whenever they are present.
+An older NeoHub sends neither `capabilities` nor these keys, and a NeoHub that lists only some of these capabilities sends only the matching keys. The integration reads `capabilities` again from every `full_state` and forgets them when the connection drops. It reads `trouble_types`, `siren` and `alarm_memory` whenever they are present, and keeps the four delay keys whenever they are present; the delay sensor and the arm/disarm event entity are created only when the capability is listed.
 
-**`status`** values: `disarmed`, `armed_away`, `armed_home`, `armed_night`, `arming`, `pending`, `triggered` (`unknown` until NeoHub has read the partition's status)
+**`status`** values: `disarmed`, `armed_away`, `armed_home`, `armed_night`, `arming`, `pending`, `triggered` (`unknown` until NeoHub has read the partition's status). `pending` is the entry delay; a NeoHub that does not list `partition_delay` does not report it.
 
 **`device_class`** values: `door`, `window`, `motion`, `smoke`, `gas`, `moisture`, `vibration`, `safety`
 
 #### `partition_update`
 
-Pushed whenever a partition's state changes. A newer NeoHub also sends `ready` (with `partition_ready`), `troubles` (with `partition_troubles`), `trouble_types` (with `trouble_types`) and `siren` and `alarm_memory` (with `partition_siren_memory`), and pushes an update when only one of them changes. A key that is missing from an update keeps its last value.
+Pushed whenever a partition's state changes. A newer NeoHub also sends `ready` (with `partition_ready`), `troubles` (with `partition_troubles`), `trouble_types` (with `trouble_types`), `siren` and `alarm_memory` (with `partition_siren_memory`) and `delay_type`, `delay_seconds`, `delay_urgent` and `delay_audible` (with `partition_delay`), and pushes an update when only one of them changes. A key that is missing from an update keeps its last value; a key that is `null` is stored as no value.
 
 ```json
 {
@@ -461,6 +564,23 @@ Pushed whenever a partition's state changes. A newer NeoHub also sends `ready` (
   "status": "disarmed",
   "ready": true,
   "troubles": false
+}
+```
+
+With `partition_delay`, at the start of an entry delay:
+
+```json
+{
+  "type": "partition_update",
+  "session_id": "abc123",
+  "partition_number": 1,
+  "status": "pending",
+  "ready": false,
+  "troubles": false,
+  "delay_type": "entry",
+  "delay_seconds": 45,
+  "delay_urgent": false,
+  "delay_audible": null
 }
 ```
 
@@ -493,6 +613,32 @@ Sent by a NeoHub that lists `keypad_alarms` when the panel reports a keypad alar
 ```
 
 The integration fires the partition's keypad alarm event for each message. From `full_state` it fires `last_keypad_alarm` only when its `time` is strictly newer than the newest keypad alarm it has seen since it started, and never from the first `full_state` after it starts or is reloaded.
+
+#### `arm_disarm`
+
+Sent by a NeoHub that lists `arm_disarm_events` each time the panel reports that a partition was armed or disarmed. It is live only: NeoHub does not put it in `full_state` and does not send it again after a reconnect.
+
+```json
+{
+  "type": "arm_disarm",
+  "session_id": "abc123",
+  "partition": 1,
+  "action": "disarm",
+  "mode": "Disarm",
+  "method": "access_code",
+  "user": 7,
+  "user_label": "Test User",
+  "time": "2026-01-01T10:00:00.123Z"
+}
+```
+
+- `action`: `disarm`, `arm_away`, `arm_home`, `arm_night`, `arm` (armed, mode not known yet) or `other`.
+- `mode`: the panel's mode name as NeoHub decodes it (`Disarm`, `AwayArm`, `StayArm`, `UserArm`, ...), always a string.
+- `method`: `access_code`, `function_key` or `null`.
+- `user`: the number of the panel user, or `null`. `user_label`: NeoHub's name for that user, or `null`. The access code is never sent.
+- `time`: when NeoHub received it (ISO 8601, NeoHub's clock). The integration does not use it.
+
+The integration fires the partition's arm/disarm event for each message: `action` is the event type (a value it does not know gives `other`), and `user`, `user_label`, `method` and `mode` are the event attributes. A `user_label` or `method` that is not a string gives no value; a `mode` that is not a string gives the `action`, or `unknown` without one. A message whose `session_id` or `partition` Home Assistant does not know, or whose `user` is neither a number nor `null`, is logged as a warning (without the user's number and name) and dropped. The partition's `status` does not change with this message; it comes with `partition_update` as before.
 
 #### `command_result`
 

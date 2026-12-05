@@ -90,7 +90,7 @@ NeoHubClient(
 #### Properties
 
 - `connected: bool` - Connection status
-- `state: dict[str, Any]` - Current state keyed by session_id. Each partition holds the keys NeoHub sends (`status`, and with a newer NeoHub `ready`, `troubles`, `trouble_types`, `siren` and `alarm_memory`); a `partition_update` overwrites only the keys it carries. With a NeoHub that reports keypad alarms, each session also holds `last_keypad_alarm`, which a `keypad_alarm` message updates
+- `state: dict[str, Any]` - Current state keyed by session_id. Each partition holds the keys NeoHub sends (`status`, and with a newer NeoHub `ready`, `troubles`, `trouble_types`, `siren`, `alarm_memory` and the delay keys `delay_type`, `delay_seconds`, `delay_urgent` and `delay_audible`, see `PARTITION_DELAY_KEYS`); a `partition_update` overwrites only the keys it carries, also with `None` when NeoHub sends `null`. With a NeoHub that reports keypad alarms, each session also holds `last_keypad_alarm`, which a `keypad_alarm` message updates
 - `capabilities: frozenset[str]` - Capabilities NeoHub listed in the last `full_state` of the current connection (empty while disconnected or with an older NeoHub)
 
 #### Methods
@@ -110,6 +110,7 @@ All registration methods return an unregister function.
 - `register_partition_update_callback(callback: Callable[[dict], None])` - Called on partition updates
 - `register_zone_update_callback(callback: Callable[[dict], None])` - Called on zone updates
 - `register_keypad_alarm_callback(callback: Callable[[dict], None])` - Called on `keypad_alarm` messages (a NeoHub that lists `keypad_alarms`); the message has `session_id`, `partition`, `alarm_type`, `code` and `time`
+- `register_arm_disarm_callback(callback: Callable[[dict], None])` - Called on `arm_disarm` messages (a NeoHub that lists `arm_disarm_events`): a partition was armed or disarmed. The message has `session_id`, `partition`, `action`, `mode`, `method`, `user`, `user_label` and `time`, and is passed on unchecked. It is live only: nothing is kept in `state`, and the client never logs it, because it carries a user's name
 - `register_error_callback(callback: Callable[[str], None])` - Called on server errors
 
 ##### Commands
