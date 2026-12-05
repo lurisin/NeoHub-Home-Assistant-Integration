@@ -43,6 +43,12 @@ CAPABILITY_KEYPAD_ALARMS = "keypad_alarms"
 # "delay_audible" (and pushes a partition_update when one of them changes).
 CAPABILITY_PARTITION_DELAY = "partition_delay"
 
+# Capability listed in full_state by a NeoHub that sends an "arm_disarm"
+# message each time the panel reports that a partition was armed or
+# disarmed, with the user and the method. The messages are live only: they
+# are not in full_state and not sent again after a reconnect.
+CAPABILITY_ARM_DISARM_EVENTS = "arm_disarm_events"
+
 # Capability listed in full_state by a NeoHub that accepts activate_fap. It
 # is listed only while FAP commands are enabled in the NeoHub settings.
 CAPABILITY_FAP = "fap"
@@ -146,6 +152,7 @@ class NeoHubClient:
         self._on_partition_update: list[Callable[[dict[str, Any]], None]] = []
         self._on_zone_update: list[Callable[[dict[str, Any]], None]] = []
         self._on_keypad_alarm: list[Callable[[dict[str, Any]], None]] = []
+        self._on_arm_disarm: list[Callable[[dict[str, Any]], None]] = []
         self._on_error: list[Callable[[str], None]] = []
 
     @property
@@ -238,6 +245,19 @@ class NeoHubClient:
         """
         self._on_keypad_alarm.append(callback)
         return lambda: self._on_keypad_alarm.remove(callback)
+
+    def register_arm_disarm_callback(
+        self, callback: Callable[[dict[str, Any]], None]
+    ) -> Callable[[], None]:
+        """Register a callback for arm_disarm messages.
+
+        The callback gets the message as NeoHub sent it, unchecked.
+
+        Returns:
+            A function to unregister the callback
+        """
+        self._on_arm_disarm.append(callback)
+        return lambda: self._on_arm_disarm.remove(callback)
 
     def register_error_callback(
         self, callback: Callable[[str], None]
@@ -544,6 +564,8 @@ class NeoHubClient:
             self._handle_command_result(data)
         elif msg_type == "keypad_alarm":
             self._handle_keypad_alarm(data)
+        elif msg_type == "arm_disarm":
+            self._handle_arm_disarm(data)
         elif msg_type == "error":
             error_msg = data.get("message", "Unknown error")
             _LOGGER.error("NeoHub server error: %s", error_msg)
@@ -710,6 +732,19 @@ class NeoHubClient:
                 callback(data)
             except Exception:
                 _LOGGER.exception("Error in keypad_alarm callback")
+
+    def _handle_arm_disarm(self, data: dict[str, Any]) -> None:
+        """Process an arm_disarm message.
+
+        The message is passed to the callbacks as it is. It carries the name
+        of a user ("user_label"), so it is never logged here, and nothing is
+        kept in the client state: NeoHub does not repeat it in full_state.
+        """
+        for callback in self._on_arm_disarm:
+            try:
+                callback(data)
+            except Exception:
+                _LOGGER.exception("Error in arm_disarm callback")
 
     def _handle_command_result(self, data: dict[str, Any]) -> None:
         """Process a command_result message."""
