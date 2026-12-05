@@ -38,9 +38,18 @@ CAPABILITY_PARTITION_SIREN_MEMORY = "partition_siren_memory"
 # keys) and the last one of each session as "last_keypad_alarm".
 CAPABILITY_KEYPAD_ALARMS = "keypad_alarms"
 
+# Capability listed in full_state by a NeoHub that sends each partition's
+# exit or entry delay as "delay_type", "delay_seconds", "delay_urgent" and
+# "delay_audible" (and pushes a partition_update when one of them changes).
+CAPABILITY_PARTITION_DELAY = "partition_delay"
+
 # Capability listed in full_state by a NeoHub that accepts activate_fap. It
 # is listed only while FAP commands are enabled in the NeoHub settings.
 CAPABILITY_FAP = "fap"
+
+# The partition keys of the "partition_delay" capability. NeoHub sends null
+# (None) for a value that does not apply, for example when no delay runs.
+PARTITION_DELAY_KEYS = ("delay_type", "delay_seconds", "delay_urgent", "delay_audible")
 
 # The FAP (Fire / Auxiliary / Panic) alarm types activate_fap accepts.
 FAP_TYPES = ("fire", "auxiliary", "panic")
@@ -630,6 +639,9 @@ class NeoHubClient:
                         partition["siren"] = data["siren"]
                     if "alarm_memory" in data:
                         partition["alarm_memory"] = data["alarm_memory"]
+                    for key in PARTITION_DELAY_KEYS:
+                        if key in data:
+                            partition[key] = data[key]
                     break
 
         for callback in self._on_partition_update:
