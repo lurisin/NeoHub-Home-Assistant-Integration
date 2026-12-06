@@ -644,6 +644,7 @@ Commits to cherry-pick, in this order:
    its bullet, "and the arm/disarm event entity" in the paragraph after the
    capability bullets, and the `arm_disarm` message; the
    `register_arm_disarm_callback` line of `README_LIBRARY.md`.
+4. `README: two arm/disarm events for an arming with an exit delay`
 
 Depends on **the NeoHub PR "arm/disarm events"** (`arm_disarm` messages, the
 `arm_disarm_events` capability): `<NEOHUB_PR_ARM_DISARM>`.
