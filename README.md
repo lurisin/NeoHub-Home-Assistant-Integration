@@ -340,6 +340,20 @@ Zones are session-level entities that can be associated with one or more partiti
 
 NeoHub 0.5.0 also reports `triggered` while the siren of an armed partition sounds; with an older NeoHub the partition stayed Armed during an alarm. When the entry delay runs out and the siren starts, the state changes from `pending` to `triggered`, at the moment the siren sensor turns on. It also becomes `triggered` when the siren starts with no entry delay (an instant zone, for example) while the partition is armed. A disarm then gives `disarmed`. When the siren stops and nobody disarms (the panel's bell time-out), the state returns to the armed state of before about 2 seconds after the siren sensor turned off; so a trigger on a change to `armed_away`, `armed_home` or `armed_night` without a `from:` also runs at that moment, and a condition that counts only those states (and `arming`, `pending`) as armed is false while the state is `triggered`. A partition that is disarmed stays `disarmed` when its siren sounds (a fire key, for example), and an alarm that does not sound the siren does not show as `triggered`. `triggered` follows NeoHub's siren flag: if the panel sounds the siren of an armed partition for something that is not an alarm, that shows as `triggered` too.
 
+To run an automation when an alarm starts, trigger on the change to `triggered` and leave out the changes that follow a restart or a reconnect:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: alarm_control_panel.example_partition
+    to: triggered
+    not_from:
+      - unavailable
+      - unknown
+```
+
+Without `not_from` the automation can run again, with no new alarm, when Home Assistant or NeoHub restarts or the connection to the panel comes back: NeoHub then reads the panel's "in alarm" flag and reports `triggered` for it, as it always did, and it has not been observed whether the panel clears that flag when the siren stops. In that case the state stays `triggered` until the next arm or disarm.
+
 NeoHub 0.5.0 also reports `arming` for the whole exit delay and the armed state only when the panel names the mode. The state no longer shows the armed state for a moment at the start of an arming with an exit delay, so a trigger on a change to `armed_away` or `armed_home` now runs once, when the exit delay ends, and no longer at its start as well. An arming with a code that the panel turns into Stay (nobody left through a delay door) now goes from `arming` to `armed_home`; with an older NeoHub it went to `armed_away` for a moment first, so a trigger from `arming` to `armed_home` did not run for it and now does. An arming without exit delay shows its armed state about a quarter of a second later than before.
 
 ---
