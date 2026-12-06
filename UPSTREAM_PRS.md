@@ -591,6 +591,8 @@ Commits to cherry-pick, in this order:
    commit 5).
 7. `README: the triggered state comes with NeoHub 0.5.1` (fork version
    numbers only; fold it into commit 5).
+8. `README: a reconnect that the not_from trigger does not skip` (with
+   commit 6).
 
 Depends on **the NeoHub PR "exit and entry delay"** (`partition_delay`, the
 status `pending` during the entry delay): `<NEOHUB_PR_DELAY>`.
