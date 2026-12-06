@@ -586,6 +586,8 @@ Commits to cherry-pick, in this order:
    when an entry delay runs out or the siren of an armed partition starts,
    and how it ends; it replaces the sentence of commit 4 about the end of
    an entry delay that runs out).
+6. `README: a trigger for the triggered state that skips restarts` (with
+   commit 5).
 
 Depends on **the NeoHub PR "exit and entry delay"** (`partition_delay`, the
 status `pending` during the entry delay): `<NEOHUB_PR_DELAY>`.
