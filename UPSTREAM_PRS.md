@@ -544,8 +544,9 @@ The README changes of both are in one fork commit, `README: exit and entry
 delay, arm/disarm events, pending, protocol`. On the PR branches split it as
 listed under each PR. Leave out `Bump version to 1.5.0` (fork only) and the
 `UPSTREAM_PRS.md` commits. The README text names the fork's versions ("From
-version 1.5.0", "A version before 1.5.0", "NeoHub 0.5.0"): put upstream's
-version numbers there, or "a NeoHub that lists `partition_delay`".
+version 1.5.0", "A version before 1.5.0", "NeoHub 0.5.0", and "NeoHub 0.5.1"
+for the state `triggered`): put upstream's version numbers there, or "a
+NeoHub that lists `partition_delay`".
 
 The NeoHub side is drafted in the NeoHub fork's `UPSTREAM_PRS.md`; its PR
 numbers go in place of the placeholders below (the same number twice if it
@@ -588,6 +589,8 @@ Commits to cherry-pick, in this order:
    an entry delay that runs out).
 6. `README: a trigger for the triggered state that skips restarts` (with
    commit 5).
+7. `README: the triggered state comes with NeoHub 0.5.1` (fork version
+   numbers only; fold it into commit 5).
 
 Depends on **the NeoHub PR "exit and entry delay"** (`partition_delay`, the
 status `pending` during the entry delay): `<NEOHUB_PR_DELAY>`.
