@@ -578,6 +578,9 @@ Commits to cherry-pick, in this order:
    sensor in the paragraph after the capability bullets, the sentence about
    `pending` after the `status` values, the `partition_update` text and its
    entry delay example; the `state` line of `README_LIBRARY.md`.
+4. `README: more state changes that come with NeoHub 0.5.0` (the end of an
+   entry delay that runs out, and the armed state at the start and the end
+   of an arming).
 
 Depends on **the NeoHub PR "exit and entry delay"** (`partition_delay`, the
 status `pending` during the entry delay): `<NEOHUB_PR_DELAY>`.
